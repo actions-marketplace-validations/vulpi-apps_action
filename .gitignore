@@ -1,0 +1,8 @@
+node_modules/
+megalinter-reports/
+mega-linter.log
+.DS_Store
+*.log
+target/
+dist/
+coverage/

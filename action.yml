@@ -1,0 +1,116 @@
+name: Vulpi Action
+description: Official GitHub Action to check, build, and bundle Vulpi desktop applications with SHA-256 verification and updater manifests
+author: Vulpi Contributors
+branding:
+  icon: package
+  color: orange
+
+inputs:
+  vulpi-version:
+    description: Vulpi CLI release version/tag to install (e.g. latest, v0.13.0, 0.13.0)
+    required: false
+    default: latest
+  v-version:
+    description: V compiler version or commit SHA to install via vlang/setup-v (set to "none" to skip)
+    required: false
+    default: 60dc7622e6bc12996707172281b0e2dc8ee8445a
+  project-path:
+    description: Path to the Vulpi project directory
+    required: false
+    default: "."
+  mode:
+    description: Action execution mode (check, build, or bundle)
+    required: false
+    default: build
+  bundle-formats:
+    description: Comma-separated bundle formats when mode=bundle (e.g. bundle, deb)
+    required: false
+    default: bundle
+  frontend-build-command:
+    description: Optional command to build the frontend before running vulpi (executed in project-path)
+    required: false
+    default: ""
+  generate-updater-manifest:
+    description: Generate an ADR-0008 compatible updater-manifest.json for built/bundled artifacts
+    required: false
+    default: "false"
+  signing-key-env:
+    description: Name of the environment variable holding a hex-encoded Ed25519 32-byte seed or 64-byte private key
+    required: false
+    default: ""
+  updater-channel:
+    description: Release channel recorded in updater-manifest.json
+    required: false
+    default: stable
+  updater-base-url:
+    description: HTTPS base URL prefix for updater-manifest.json download URLs
+    required: false
+    default: ""
+  upload-artifacts:
+    description: Upload collected artifacts directory via actions/upload-artifact
+    required: false
+    default: "false"
+  artifact-name:
+    description: Artifact name used when upload-artifacts is true
+    required: false
+    default: vulpi-artifacts
+  build-from-source:
+    description: Fallback to building vulpi CLI from vulpi-apps/vulpi source when true or when no release asset exists for the host target
+    required: false
+    default: "false"
+  github-token:
+    description: GitHub token used for GitHub Releases API requests
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  artifacts-dir:
+    description: Path to the collected artifacts directory
+    value: ${{ steps.run-vulpi.outputs.artifacts-dir }}
+  checksums-path:
+    description: Path to the generated SHA256SUMS file
+    value: ${{ steps.run-vulpi.outputs.checksums-path }}
+  updater-manifest-path:
+    description: Path to the generated updater-manifest.json (empty if not generated)
+    value: ${{ steps.run-vulpi.outputs.updater-manifest-path }}
+  vulpi-binary:
+    description: Resolved path to the vulpi CLI binary
+    value: ${{ steps.run-vulpi.outputs.vulpi-binary }}
+  vulpi-version:
+    description: Resolved Vulpi CLI version tag
+    value: ${{ steps.run-vulpi.outputs.vulpi-version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Setup V compiler
+      if: inputs.v-version != 'none'
+      uses: vlang/setup-v@39e85ebb450a46c4411a8c23f3fd241e354bdc62
+      with:
+        version: ${{ inputs.v-version }}
+
+    - name: Run Vulpi Action
+      id: run-vulpi
+      shell: bash
+      env:
+        VULPI_ACTION_PATH: ${{ github.action_path }}
+        INPUT_VULPI_VERSION: ${{ inputs.vulpi-version }}
+        INPUT_PROJECT_PATH: ${{ inputs.project-path }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_BUNDLE_FORMATS: ${{ inputs.bundle-formats }}
+        INPUT_FRONTEND_BUILD_COMMAND: ${{ inputs.frontend-build-command }}
+        INPUT_GENERATE_UPDATER_MANIFEST: ${{ inputs.generate-updater-manifest }}
+        INPUT_SIGNING_KEY_ENV: ${{ inputs.signing-key-env }}
+        INPUT_UPDATER_CHANNEL: ${{ inputs.updater-channel }}
+        INPUT_UPDATER_BASE_URL: ${{ inputs.updater-base-url }}
+        INPUT_BUILD_FROM_SOURCE: ${{ inputs.build-from-source }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: node "$VULPI_ACTION_PATH/src/cli.mjs"
+
+    - name: Upload Vulpi artifacts
+      if: inputs.upload-artifacts == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.run-vulpi.outputs.artifacts-dir }}
+        if-no-files-found: error
