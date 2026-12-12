@@ -1,0 +1,235 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect relevant changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_code: ${{ steps.filter.outputs.run_code }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "run_code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            base="$PR_BASE_SHA"
+            head="$PR_HEAD_SHA"
+          else
+            base="$PUSH_BEFORE_SHA"
+            head="HEAD"
+          fi
+          if [[ -z "$base" || "$base" =~ ^0{40}$ ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "run_code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mapfile -t changed < <(git diff --name-only "$base" "$head")
+          if [[ ${#changed[@]} -eq 0 ]]; then
+            echo "run_code=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run_code=false
+          for f in "${changed[@]}"; do
+            case "$f" in
+              *.md) ;;
+              *) run_code=true; break ;;
+            esac
+          done
+          echo "run_code=$run_code" >> "$GITHUB_OUTPUT"
+
+  unit-tests:
+    name: Unit Tests (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.run_code == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Syntax check
+        run: npm run lint:syntax
+
+      - name: Run unit tests
+        run: npm test
+
+  self-test:
+    name: Action End-to-End Self-Test (ubuntu-24.04)
+    needs: changes
+    if: needs.changes.outputs.run_code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Create fixture Vulpi project and ephemeral Ed25519 signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_dir="${RUNNER_TEMP}/fixture-app"
+          mkdir -p "$app_dir"
+          cat > "$app_dir/v.mod" <<'EOF'
+          Module {
+          	name: 'fixtureapp'
+          	description: 'Minimal Vulpi action self-test app'
+          	version: '0.2.0'
+          	license: 'MIT'
+          	dependencies: []
+          }
+          EOF
+          cat > "$app_dir/main.v" <<'EOF'
+          module main
+
+          fn greeting() string {
+          	return 'hello from vulpi action self-test'
+          }
+
+          fn main() {
+          	println(greeting())
+          }
+          EOF
+          cat > "$app_dir/main_test.v" <<'EOF'
+          module main
+
+          fn test_greeting() {
+          	assert greeting() == 'hello from vulpi action self-test'
+          }
+          EOF
+          node -e '
+            const fs = require("node:fs");
+            const crypto = require("node:crypto");
+            const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
+            const pkcs8 = privateKey.export({ format: "der", type: "pkcs8" });
+            const spki = publicKey.export({ format: "der", type: "spki" });
+            const seed = pkcs8.subarray(pkcs8.length - 32).toString("hex");
+            const pub = spki.subarray(spki.length - 32).toString("hex");
+            fs.appendFileSync(process.env.GITHUB_ENV, `SELF_TEST_SIGN_KEY=${seed}\nSELF_TEST_PUB_KEY=${pub}\n`);
+          '
+
+      - name: Self-test action mode=check (downloads & verifies v0.13.0 release binary)
+        uses: ./
+        with:
+          vulpi-version: v0.13.0
+          v-version: 60dc7622e6bc12996707172281b0e2dc8ee8445a
+          project-path: ${{ runner.temp }}/fixture-app
+          mode: check
+
+      - name: Self-test action mode=bundle with SHA256SUMS, signed manifest, and upload
+        id: bundle_step
+        uses: ./
+        with:
+          vulpi-version: v0.13.0
+          v-version: none
+          project-path: ${{ runner.temp }}/fixture-app
+          mode: bundle
+          bundle-formats: bundle,deb
+          frontend-build-command: echo "frontend build ok"
+          generate-updater-manifest: "true"
+          signing-key-env: SELF_TEST_SIGN_KEY
+          updater-channel: stable
+          upload-artifacts: "true"
+          artifact-name: self-test-bundle
+
+      - name: Verify action outputs, SHA256SUMS, and Ed25519 updater manifest
+        shell: bash
+        env:
+          ARTIFACTS_DIR: ${{ steps.bundle_step.outputs.artifacts-dir }}
+          CHECKSUMS_PATH: ${{ steps.bundle_step.outputs.checksums-path }}
+          MANIFEST_PATH: ${{ steps.bundle_step.outputs.updater-manifest-path }}
+          VULPI_BINARY: ${{ steps.bundle_step.outputs.vulpi-binary }}
+          VULPI_VERSION: ${{ steps.bundle_step.outputs.vulpi-version }}
+        run: |
+          set -euo pipefail
+          test -x "$VULPI_BINARY"
+          test -d "$ARTIFACTS_DIR"
+          test -f "$CHECKSUMS_PATH"
+          test -f "$MANIFEST_PATH"
+          echo "Resolved vulpi: $VULPI_BINARY ($VULPI_VERSION)"
+          cat "$CHECKSUMS_PATH"
+          cat "$MANIFEST_PATH"
+          (cd "$ARTIFACTS_DIR" && sha256sum -c "$CHECKSUMS_PATH")
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import assert from "node:assert/strict";
+            import { verifyUpdaterManifestSignature } from "./src/manifest.mjs";
+            const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"));
+            assert.equal(manifest.version, "0.2.0");
+            assert.equal(manifest.channel, "stable");
+            assert.ok(manifest.url.startsWith("https://"));
+            assert.equal(verifyUpdaterManifestSignature(manifest, process.env.SELF_TEST_PUB_KEY), true);
+            console.log("Verified Ed25519 updater manifest signature!");
+          '
+
+  ci-gate:
+    name: CI Gate
+    needs:
+      - changes
+      - unit-tests
+      - self-test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify CI Gate status
+        env:
+          RUN_CODE: ${{ needs.changes.outputs.run_code }}
+          UNIT_RES: ${{ needs.unit-tests.result }}
+          SELF_RES: ${{ needs.self-test.result }}
+        run: |
+          echo "run_code=$RUN_CODE"
+          echo "unit-tests=$UNIT_RES"
+          echo "self-test=$SELF_RES"
+          if [[ "$RUN_CODE" != "true" ]]; then
+            echo "Docs-only change; CI checks skipped cleanly."
+            exit 0
+          fi
+          for r in "$UNIT_RES" "$SELF_RES"; do
+            case "$r" in
+              success) ;;
+              *) echo "Upstream job failed or was cancelled: $r"; exit 1 ;;
+            esac
+          done

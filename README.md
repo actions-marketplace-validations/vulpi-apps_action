@@ -1,0 +1,109 @@
+# Vulpi GitHub Action (`vulpi-apps/action`)
+
+Official composite GitHub Action to install, SHA-256-verify, check, build, and
+bundle [Vulpi](https://github.com/vulpi-apps/vulpi) desktop applications on
+Linux, macOS, and Windows runners.
+
+## Features
+
+- **Verified CLI Resolution:** Downloads `vulpi` CLI release binaries from
+  [`vulpi-apps/vulpi` Releases](https://github.com/vulpi-apps/vulpi/releases) and
+  verifies SHA-256 digests (via `SHA256SUMS`, `.sha256` sidecars, or GitHub
+  Release asset digests) with safe archive extraction.
+- **Automatic Source Fallback:** Falls back to building `cmd/vulpi` from
+  source when `build-from-source: 'true'` or when a release asset is not yet
+  published for the host target.
+- **Supported Targets:** `linux-x86_64`, `linux-arm64`, `darwin-x86_64`,
+  `darwin-arm64`, `windows-x86_64`, and `windows-arm64`.
+- **Full Build Lifecycle:** Runs optional `frontend-build-command`, executes
+  `vulpi check`, `vulpi build`, or `vulpi bundle` (across requested
+  `bundle-formats`), collects artifacts, and generates deterministic
+  `SHA256SUMS`.
+- **Signed Updater Manifests:** Optionally emits an ADR-0008 compatible
+  `updater-manifest.json` signed with Ed25519 via a secret environment variable.
+
+## Quick Start
+
+### Check & Test a Vulpi Project
+
+```yaml
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+  - uses: vulpi-apps/action@v1
+    with:
+      mode: check
+      project-path: .
+```
+
+### Build, Bundle & Sign Updater Manifest
+
+```yaml
+jobs:
+  package:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Build and bundle Vulpi app
+        id: vulpi
+        uses: vulpi-apps/action@v1
+        env:
+          VULPI_SIGNING_KEY: ${{ secrets.VULPI_SIGNING_KEY }}
+        with:
+          vulpi-version: latest
+          project-path: .
+          mode: bundle
+          bundle-formats: bundle,deb
+          frontend-build-command: npm ci --ignore-scripts && npm run build
+          generate-updater-manifest: "true"
+          signing-key-env: VULPI_SIGNING_KEY
+          updater-channel: stable
+          upload-artifacts: "true"
+```
+
+## Inputs
+
+| Input | Default | Description |
+|---|---|---|
+| `vulpi-version` | `latest` | Vulpi CLI release tag (`latest`, `v0.13.0`, `0.13.0`). |
+| `v-version` | `60dc7622e6bc12996707172281b0e2dc8ee8445a` | V compiler version or SHA for `vlang/setup-v` (`none` to skip). |
+| `project-path` | `.` | Path to the Vulpi project directory. |
+| `mode` | `build` | Execution mode: `check`, `build`, or `bundle`. |
+| `bundle-formats` | `bundle` | Comma-separated formats for `mode: bundle` (e.g. `bundle,deb`). |
+| `frontend-build-command` | `""` | Optional shell command executed in `project-path` before `vulpi`. |
+| `generate-updater-manifest` | `"false"` | Emit ADR-0008 `updater-manifest.json` in `artifacts-dir`. |
+| `signing-key-env` | `""` | Env var name holding a hex Ed25519 32-byte seed or 64-byte key. |
+| `updater-channel` | `stable` | Release channel written into `updater-manifest.json`. |
+| `updater-base-url` | `""` | HTTPS base URL for download links (defaults to GitHub Releases). |
+| `upload-artifacts` | `"false"` | Upload `artifacts-dir` via `actions/upload-artifact`. |
+| `artifact-name` | `vulpi-artifacts` | Artifact name used when `upload-artifacts` is `"true"`. |
+| `build-from-source` | `"false"` | Build `vulpi` CLI from `vulpi-apps/vulpi` source. |
+| `github-token` | `${{ github.token }}` | Token for GitHub Releases API requests. |
+
+## Outputs
+
+| Output | Description |
+|---|---|
+| `artifacts-dir` | Directory containing collected binaries, bundles, and checksums. |
+| `checksums-path` | Path to generated `SHA256SUMS`. |
+| `updater-manifest-path` | Path to generated `updater-manifest.json` (empty if disabled). |
+| `vulpi-binary` | Resolved path to the `vulpi` CLI executable. |
+| `vulpi-version` | Resolved `vulpi` CLI release tag or source ref. |
+
+## Development
+
+```bash
+npm run lint:syntax
+npm test
+```
+
+## License
+
+[MIT](LICENSE)

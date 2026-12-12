@@ -1,0 +1,20 @@
+{
+  "name": "@vulpi-apps/action",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Official GitHub Action to build, check, and bundle Vulpi desktop applications",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vulpi-apps/action.git"
+  },
+  "homepage": "https://vulpi-apps.github.io/",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint:syntax": "node --check src/errors.mjs && node --check src/targets.mjs && node --check src/checksums.mjs && node --check src/archive.mjs && node --check src/manifest.mjs && node --check src/installer.mjs && node --check src/runner.mjs && node --check src/cli.mjs"
+  }
+}
