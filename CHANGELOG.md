@@ -2,14 +2,15 @@
 
 All notable changes to `vulpi-apps/action` are documented in this file.
 
-## [0.1.0] - 2026-12-12
+## [1.0.0] - 2026-12-12
 
 ### Added
 
-- Initial `vulpi-apps/action` composite GitHub Action (`action.yml`).
+- Initial `vulpi-apps/action` (`@v1` / `@v1.0.0`) composite GitHub Action (`action.yml`).
 - Cross-platform `vulpi` CLI release downloader with SHA-256 verification and
   safe archive extraction for `linux-x86_64`, `linux-arm64`, `darwin-x86_64`,
-  `darwin-arm64`, `windows-x86_64`, and `windows-arm64`.
+  `darwin-arm64`, `windows-x86_64`, and `windows-arm64` (verified against
+  `vulpi` `v0.14.0`).
 - Automatic fallback to building `cmd/vulpi` from `vulpi-apps/vulpi` source when
   `build-from-source: true` or when a release asset is absent for a target.
 - Support for `check`, `build`, and `bundle` modes, optional
