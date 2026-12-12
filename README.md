@@ -24,6 +24,9 @@ Linux, macOS, and Windows runners.
 
 ## Quick Start
 
+Use `@v1` for automatic minor/patch updates or pin an exact release tag (e.g.
+`@v1.0.0`).
+
 ### Check & Test a Vulpi Project
 
 ```yaml

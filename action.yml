@@ -1,5 +1,5 @@
 name: Vulpi Action
-description: Official GitHub Action to check, build, and bundle Vulpi desktop applications with SHA-256 verification and updater manifests
+description: Check, build, and bundle Vulpi desktop applications with SHA-256 verification and signed updater manifests
 author: Vulpi Contributors
 branding:
   icon: package
