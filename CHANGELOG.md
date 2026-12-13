@@ -2,6 +2,13 @@
 
 All notable changes to `vulpi-apps/action` are documented in this file.
 
+## [1.0.2] - 2026-12-13
+
+### Changed
+
+- Updated `action.yml`, `README.md`, and CI self-test verification to target
+  `vulpi` `v0.16.0` alongside `latest`.
+
 ## [1.0.1] - 2026-12-12
 
 ### Changed

@@ -75,7 +75,7 @@ jobs:
 
 | Input | Default | Description |
 |---|---|---|
-| `vulpi-version` | `latest` | Vulpi CLI release tag (`latest`, `v0.15.0`, `0.15.0`). |
+| `vulpi-version` | `latest` | Vulpi CLI release tag (`latest`, `v0.16.0`, `0.16.0`). |
 | `v-version` | `60dc7622e6bc12996707172281b0e2dc8ee8445a` | V compiler version or SHA for `vlang/setup-v` (`none` to skip). |
 | `project-path` | `.` | Path to the Vulpi project directory. |
 | `mode` | `build` | Execution mode: `check`, `build`, or `bundle`. |
